@@ -1,0 +1,116 @@
+import {API_URL, ASSETS_API_URL, API_BASE_URL, PRICE_API_URL} from "../constants.js";
+import {createHmac} from "crypto";
+import { logger } from '../utils/logger.js';
+import dotenv from "dotenv";
+dotenv.config({path: '../.env'});
+
+
+async function sortParamsByKey(params)
+{
+  const paramsArr = params.slice(1).split("&");  
+  paramsArr.sort();
+  
+  let sortedParamsString = `?${paramsArr[0]}`;
+    
+  for (const param of paramsArr.slice(1))
+    sortedParamsString += `&${param}`;
+    
+  return params;
+}
+
+
+export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams, method)
+{
+  const secret_key = process.env.API_SECRET
+  const api_key = process.env.API_KEY;
+  
+  const ts = String(Date.now());
+  
+  const methodUpper = method.toUpperCase();
+  const sortedParams = await sortParamsByKey(queryParams); 
+  const finalString = `${ts}${methodUpper}${requestPath}${sortedParams}${bodyParams}`; 
+
+  const hm = createHmac("sha256", secret_key).update(finalString).digest("base64");
+
+  console.log('\n\n');
+  logger.info(`body: ${bodyParams}`); 
+  logger.info(`req string ${finalString}`);
+  
+  const isPostReq = methodUpper === 'POST';
+  const body = isPostReq ? {bodyParams} : null;
+
+  let options = 
+    {
+      method: methodUpper,
+      headers: {
+        "ACCESS-KEY": String(api_key),
+        "ACCESS-SIGN": hm,
+        "ACCESS-PASSPHRASE": process.env.API_PASSWORD, 
+        "ACCESS-TIMESTAMP": ts,
+        "locale": "en_US",
+        "Content-Type": "application/json"
+      },
+    }
+  
+  if(isPostReq)
+    options.body = bodyParams;
+ 
+  let response = null;
+  try
+  {
+    logger.info(`making a request to ${API_BASE_URL}${requestPath}${sortedParams}`)
+    response = await fetch(`${API_BASE_URL}${requestPath}${sortedParams}`, options);
+    logger.success(`stauts: ${response.status}`);
+  }
+  catch(error)
+  {  
+    logger.error(`Error while making authorized request: ${error}`); 
+    return;
+  }
+  
+  const result = await response.json();
+  return result;
+
+  
+}
+
+export async function getAccountBalance()
+{ 
+  const requestPath = "/api/v2/account/all-account-balance";
+  const method = "get";
+  const body = "";
+  let data = await makeAuthorizedRequest(requestPath, '', body ? JSON.stringify(body) : '', method);
+  data = data.data;
+  
+  const usdtBalance = data.find((element) => element.accountType === 'futures')
+  return usdtBalance;
+}
+
+
+
+export async function getSymbolPrice(symbol, currentSymbol) 
+{
+  try
+  {
+    const response = await fetch(PRICE_API_URL.concat(symbol));
+    const result = await response.json();
+    const price = result.data[0].price; 
+    return price;
+  }
+  catch(error)
+  {
+    logger.info(`Error while extracting price info ${error} `);
+    currentSymbol = "";
+  }
+  
+  
+  return null;
+
+}
+
+export function roundToVolumePlace(value, volumePlace) {
+  const factor = Math.pow(10, volumePlace);
+  return Math.floor(value * factor) / factor;
+}
+
+

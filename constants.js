@@ -1,0 +1,7 @@
+
+const API_URL = 'https://api.bitget.com/api/v2/mix/market/contracts?productType=usdt-futures';
+const PRICE_API_URL = 'https://api.bitget.com/api/v2/mix/market/symbol-price?productType=usdt-futures&symbol=';
+const ASSETS_API_URL = 'https://api.bitget.com/api/v2/account/all-account-balance';  
+const API_BASE_URL = 'https://api.bitget.com';
+const API_ORDER_REQ_PATH = '/api/v2/mix/order/place-order';
+export {API_URL, PRICE_API_URL, ASSETS_API_URL, API_BASE_URL, API_ORDER_REQ_PATH  };
