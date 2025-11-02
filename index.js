@@ -1,6 +1,7 @@
 import { createClient } from 'redis';
 import { makeAuthorizedRequest, getSymbolPrice, getAccountBalance, roundToVolumePlace} from './api/apiHelpers.js'; 
 import { logger } from './utils/logger.js';
+import { getSymbolData } from './utils/helpers.js';
 import {API_URL, PRICE_API_URL, API_ORDER_REQ_PATH  } from './constants.js';
 const hostname = "127.0.0.1";
 const port = 8000;
@@ -75,13 +76,10 @@ global.fetch = async (url) => {
 };
 */
 // in ms
-const POLLING_INTERVAL = 5000;
+const POLLING_INTERVAL = 1000;
 
-let state = {
-  currentSymbol: ""
-};
-let statusPollingTimer = null;
 let newSymbolsTimer = null;
+const statusTimersMap = new Map();
 
 
 async function openPosition(data)
@@ -140,60 +138,95 @@ async function openPosition(data)
 
 
 
-// function to periodically check the status
-// to see if it's change from listing to normal
-async function checkStatus()
+function diffSymbols(oldSymbols, newSymbols )
 {
+  // Change oldSymbols and newSymbols later
+  let diff = oldSymbols.filter((element, index) => {
+    if(newSymbols.includes(element)) 
+      return false;
+    return true;
+  })
+
+  return diff;
+}
+
+
+
+
+// Implement timeout 
+async function statusPoller(symbol)
+{
+
   try
   {
-    const response = await fetch(API_URL.concat(`&symbol=${state.currentSymbol}`));
-    const result = await response.json();   
-    const data = result.data[0]; 
-    const status = data.symbolStatus;
-    
+    let data = await getSymbolData(symbol); 
+    const status = data.symbolStatus; 
+
     if(status === "listed")
     {
-      logger.info(`symbol ${state.currentSymbol} still "listed", waiting`);
+      logger.info(`Status for ${symbol} still "listed"`);
       return;
     }
-    if(status === "normal")
+    else if(status === "normal")
     {
-      logger.info(`symbol ${state.currentSymbol} is now "normal", stopping polling and trading`);
-      clearInterval(statusPollingTimer);
-      await openPosition(data);
-      return;
+      //Schedule position open in 4h
+      logger.success(`Status for ${symbol} is now "normal"`)
     }
-     
-    clearInterval(statusPollingTimer);
-    logger.info(`symbol ${state.currentSymbol} cannot be traded - dropping`);
+    else
+    {
+      logger.warn(`Status for ${symbol} is ${status}; Aborting.`);
+    }
   }
   catch(error)
   {
-    console.error(`Error when polling for status: ${error}`);
-    console.error(`Dropping the symbol `);
-     
-    state.currentSymbol = "";
-    clearInterval(statusPollingTimer);
+    logger.error(`error while polling for status of ${symbol}: ${error}`);
+    logger.error("ABORTING");
   }
-
+  
+  logger.info('Deleting the timer');
+  clearInterval(statusTimersMap.get(symbol))
+  statusTimersMap.delete(symbol);
 }
 
 
-async function validateCoin(coinData)
+
+async function processSymbol(value, index, array)
 {
-  if(coinData.symbolStatus === "listed")
+  logger.info(`processing ${value}`); 
+  
+  try
   {
-    logger.info("Coin listed - polling status until available for trade");
-    
-    state.currentSymbol = coinData.symbol;
-    statusPollingTimer = setInterval(checkStatus, POLLING_INTERVAL);
+    let data = await getSymbolData(value); 
+    //const status = data.symbolStatus;
+    const status = "listed";
+
+    if(status === "normal")
+    {
+      // Schedule position open in 4h
+    }
+    else if(status === "listed")
+    {
+      // Schedule status poller
+      const timer = setInterval(() => {statusPoller(value)}, 5000);
+      statusTimersMap.set(value, timer);
+    }
+    else
+    {
+      logger.warn(`Symbol ${value} has a status ${status} and cannot be traded`)
+      logger.warn(`Aborting symbol ${value}`);
+      return ;
+    }
+
   }
-  else if(coinData.symbolStatus === "normal")
-    return true;
-  else
-    logger.info("Coin not available for trade");
-  return false;
+  catch(error)
+  {
+    logger.error(`Error while processing symbol ${value}: ${error}`);
+    logger.error(`Dumping the symbol`);
+    return;
+  }
 }
+
+
 
 async function checkNewSymbols()
 {      
@@ -202,61 +235,13 @@ async function checkNewSymbols()
 
   // Diff both ways ( old & new ) for testing purposes
   // Change after
-  let diff = newSymbols.filter((element, index) => {
-    if(oldSymbols.includes(element)) 
-      return false;
-    return true;
-  }).concat(oldSymbols.filter((element, index) => {
-    if(newSymbols.includes(element))
-      return false;
-    return true;
-  }));
-  
+  const diff = diffSymbols(oldSymbols, newSymbols);
+  oldSymbols = newSymbols; 
+
   if(diff.length !== 0)
   {
-
     logger.info(`New symbol(s): ${diff}`)
-
-    try{
-      const response = await fetch(API_URL.concat(`&symbol=${diff[0]}`));
-      
-      global.fetch = originalFetch;
-      const result = await response.json();
-      let data = result.data[0];
-
-      data.symbolStatus = "listed"; 
-      
-      const coinValid = await validateCoin(data);
-      logger.info(`coinValid: ${coinValid}`); 
-
-      if(coinValid)
-      {
-        logger.info("Coin validated");
-        logger.info(data);
-        openPosition(data);
-        
-        // clearInterval checkNewSymbols while the position is open
-        clearInterval(newSymbolsTimer);
-      }
-      else if(!statusPollingTimer)
-      {
-        logger.info("Coin cannot be traded - droppign the symbol");
-        return;
-      }
-      else
-      {
-        logger.info('status is "listed" - stop checking new symbols');
-        clearInterval(newSymbolsTimer);
-      }
-
-    }
-    catch(error)
-    {
-      logger.error(`Error: ${error}`);
-      console.trace();
-    }
-
-    oldSymbols = newSymbols; 
+    diff.forEach(processSymbol);
 
   }
   else{
