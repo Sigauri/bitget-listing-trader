@@ -33,8 +33,6 @@ export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams
   const hm = createHmac("sha256", secret_key).update(finalString).digest("base64");
 
   console.log('\n\n');
-  logger.info(`body: ${bodyParams}`); 
-  logger.info(`req string ${finalString}`);
   
   const isPostReq = methodUpper === 'POST';
   const body = isPostReq ? {bodyParams} : null;
@@ -56,19 +54,28 @@ export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams
     options.body = bodyParams;
  
   let response = null;
+  let result = null;
+
   try
   {
     logger.info(`making a request to ${API_BASE_URL}${requestPath}${sortedParams}`)
     response = await fetch(`${API_BASE_URL}${requestPath}${sortedParams}`, options);
-    logger.success(`stauts: ${response.status}`);
+    result = await response.json(); 
+
+    if(!response.ok) 
+      throw Error(`HTTP: ${response.status} \n Message: ${result.msg}`);
+
+    logger.success(`status: ${response.status}`);
+
+
   }
   catch(error)
   {  
-    logger.error(`Error while making authorized request: ${error}`); 
-    return;
+    logger.error(`Error while making authorized request`); 
+    throw error;
   }
+
   
-  const result = await response.json();
   return result;
 
   
@@ -99,8 +106,9 @@ export async function getSymbolPrice(symbol, currentSymbol)
   }
   catch(error)
   {
-    logger.info(`Error while extracting price info ${error} `);
+    logger.info(`Error while extracting price info `);
     currentSymbol = "";
+    throw error;
   }
   
   

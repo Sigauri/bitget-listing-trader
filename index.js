@@ -1,7 +1,7 @@
 import { createClient } from 'redis';
 import { makeAuthorizedRequest, getSymbolPrice, getAccountBalance, roundToVolumePlace} from './api/apiHelpers.js'; 
 import { logger } from './utils/logger.js';
-import { getSymbolData } from './utils/helpers.js';
+import { getSymbolData, changeLeverage, timeToMs} from './utils/helpers.js';
 import {API_URL, PRICE_API_URL, API_ORDER_REQ_PATH  } from './constants.js';
 const hostname = "127.0.0.1";
 const port = 8000;
@@ -82,58 +82,77 @@ let newSymbolsTimer = null;
 const statusTimersMap = new Map();
 
 
-async function openPosition(data)
+async function openPosition(symbol)
 {
+  
 
-  const coinPrice = await getSymbolPrice(data.symbol); 
-  logger.info(`price for ${data.symbol}: ${coinPrice} `);
-
-  if(!coinPrice)
+  try
   {
-    logger.info(`dropping the symbol ${data.symbol}`); 
+
+    logger.info(`Opening a position for ${symbol}`);
+
+    const data = await getSymbolData(symbol);
+    const coinPrice = await getSymbolPrice(data.symbol); 
+
+    const takeProfitLong = coinPrice * 1.5; 
+    const takeProfitShort = coinPrice / 2;
+
+    const takeProfitLongRounded = Number(takeProfitLong.toFixed(2));
+    const takeProfitShortRounded = Number(takeProfitShort.toFixed(2));
+    
+    logger.info(`price for ${data.symbol}: ${coinPrice} `);
+    logger.info(`Take Profit: ${takeProfitLongRounded}`);
+    logger.info(`Take Profit: ${takeProfitShortRounded}`);
+    
+    if(!coinPrice)
+    {
+      logger.info(`dropping the symbol ${data.symbol}`); 
+      return;
+    }
+
+    const accountData = await getAccountBalance();
+    const leverageData = await changeLeverage(symbol, 4);
+     
+    const usdtBalance = accountData.usdtBalance;
+    const volumePlace = data.volumePlace;
+    
+    const amountCoinToBuy = roundToVolumePlace(40 / coinPrice, volumePlace);
+     
+
+    
+    const reqBodyLong = {
+      symbol: data.symbol,
+      productType: "USDT-FUTURES",
+      marginMode: "isolated",
+      marginCoin: "USDT",
+      size: String(amountCoinToBuy),
+      side: "buy",
+      tradeSide: "open",
+      orderType: "market",
+      presetStopSurplusPrice: String(takeProfitLongRounded)
+    }
+
+    const reqBodyShort = {
+      symbol: data.symbol,
+      productType: "USDT-FUTURES",
+      marginMode: "isolated",
+      marginCoin: "USDT",
+      size: String(amountCoinToBuy),
+      side: "sell",
+      tradeSide: "open",
+      orderType: "market",
+      presetStopSurplusPrice: String(takeProfitShortRounded)
+    }
+    const responseLong = await makeAuthorizedRequest(API_ORDER_REQ_PATH, '', JSON.stringify(reqBodyLong), 'POST'); 
+    const responseShort = await makeAuthorizedRequest(API_ORDER_REQ_PATH, '', JSON.stringify(reqBodyShort), 'POST'); 
+  }  
+  catch(error)
+  {
+    logger.error(`Error while opening a position: ${error}`);
+    logger.error(`Aborting ${symbol}`);
     return;
   }
 
-  const accountData = await getAccountBalance();
-  const usdtBalance = accountData.usdtBalance;
-  const volumePlace = data.volumePlace;
-  
-  const amountCoinToBuy = roundToVolumePlace(6 / coinPrice, volumePlace);
- 
-
-  /*
-  const reqBody = {
-    symbol: data.symbol,
-    productType: "USDT-FUTURES",
-    marginMode: "isolated",
-    marginCoin: "USDT",
-    size: String(amountCoinToBuy),
-    side: "buy",
-    tradeSide: "open",
-    orderType: "market"
-  }
-  console.dir(reqBody, {depth: null, colors: true});
-  const response = await makeAuthorizedRequest(API_ORDER_REQ_PATH, '', JSON.stringify(reqBody), 'POST'); 
-  */
-  logger.info(`opening a position for ${amountCoinToBuy} ${data.symbol} ( mock ) `);
-
-  setTimeout(() => {
-
-    logger.info(`position opened`);
-
-  }, 15000);
-  
-/*
-  const bodyObject = {
-    productType: "usdt-futures",
-    symbol: "APRUSDT", 
-    marginMode: "isolated",
-    marginCoin: "USDT",
-    sizs: ""
-
-  }
-  await makeAuthorizedRequest("/api/v2/mix/order/place-order", "", bodyObject, "POST");
-  */
 }
 
 
@@ -151,9 +170,16 @@ function diffSymbols(oldSymbols, newSymbols )
 }
 
 
+// Delay in ms 
+async function schedulePositionOpen(symbol, delay)
+{
+  logger.info(`Scheduling position open for the symbol ${symbol} in ${delay}ms`);
+  setTimeout(() => {openPosition(symbol)}, delay);     
+}
 
 
-// Implement timeout 
+
+// TODO: Implement timeout 
 async function statusPoller(symbol)
 {
 
@@ -171,6 +197,7 @@ async function statusPoller(symbol)
     {
       //Schedule position open in 4h
       logger.success(`Status for ${symbol} is now "normal"`)
+      await schedulePositionOpen(symbol, timeToMs(5, 0, 0)) 
     }
     else
     {
@@ -183,7 +210,7 @@ async function statusPoller(symbol)
     logger.error("ABORTING");
   }
   
-  logger.info('Deleting the timer');
+  logger.info('Stopping status polling');
   clearInterval(statusTimersMap.get(symbol))
   statusTimersMap.delete(symbol);
 }
@@ -197,15 +224,17 @@ async function processSymbol(value, index, array)
   try
   {
     let data = await getSymbolData(value); 
-    //const status = data.symbolStatus;
-    const status = "listed";
+    const status = data.symbolStatus;
 
     if(status === "normal")
     {
       // Schedule position open in 4h
+      schedulePositionOpen(value, timeToMs(0, 0, 4))
     }
     else if(status === "listed")
     {
+      logger.info("Symbol is listed. Starting the status poller.")
+
       // Schedule status poller
       const timer = setInterval(() => {statusPoller(value)}, 5000);
       statusTimersMap.set(value, timer);
@@ -230,7 +259,6 @@ async function processSymbol(value, index, array)
 
 async function checkNewSymbols()
 {      
-  logger.info("Checking for new symbols");
   const newSymbols = await client.lRange(key, "0", "-1");
 
   // Diff both ways ( old & new ) for testing purposes
@@ -243,9 +271,6 @@ async function checkNewSymbols()
     logger.info(`New symbol(s): ${diff}`)
     diff.forEach(processSymbol);
 
-  }
-  else{
-    logger.info("Nothing found\n"); 
   }
 }
 
