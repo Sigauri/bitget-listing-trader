@@ -1,7 +1,7 @@
 import { createClient } from 'redis';
-import { makeAuthorizedRequest, getSymbolPrice, getAccountBalance, roundToVolumePlace} from './api/apiHelpers.js'; 
+import { makeAuthorizedRequest, getSymbolPrice, getAccountBalance, roundToVolumePlace } from './api/apiHelpers.js'; 
 import { logger } from './utils/logger.js';
-import { getSymbolData, changeLeverage, timeToMs} from './utils/helpers.js';
+import { getSymbolData, changeLeverage, timeToMs, timeToNextCandle} from './utils/helpers.js';
 import {API_URL, PRICE_API_URL, API_ORDER_REQ_PATH  } from './constants.js';
 const hostname = "127.0.0.1";
 const port = 8000;
@@ -160,8 +160,8 @@ async function openPosition(symbol)
 function diffSymbols(oldSymbols, newSymbols )
 {
   // Change oldSymbols and newSymbols later
-  let diff = oldSymbols.filter((element, index) => {
-    if(newSymbols.includes(element)) 
+  let diff = newSymbols.filter((element, index) => {
+    if(oldSymbols.includes(element)) 
       return false;
     return true;
   })
@@ -176,7 +176,6 @@ async function schedulePositionOpen(symbol, delay)
   logger.info(`Scheduling position open for the symbol ${symbol} in ${delay}ms`);
   setTimeout(() => {openPosition(symbol)}, delay);     
 }
-
 
 
 // TODO: Implement timeout 
@@ -197,7 +196,9 @@ async function statusPoller(symbol)
     {
       //Schedule position open in 4h
       logger.success(`Status for ${symbol} is now "normal"`)
-      await schedulePositionOpen(symbol, timeToMs(5, 0, 0)) 
+
+      const timeMs = await timeToNextCandle(value);
+      await schedulePositionOpen(symbol, timeMs);
     }
     else
     {
@@ -229,7 +230,8 @@ async function processSymbol(value, index, array)
     if(status === "normal")
     {
       // Schedule position open in 4h
-      schedulePositionOpen(value, timeToMs(0, 0, 4))
+      const timeMs = await timeToNextCandle(value);
+      schedulePositionOpen(value, timeMs);
     }
     else if(status === "listed")
     {
