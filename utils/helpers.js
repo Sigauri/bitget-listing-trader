@@ -31,25 +31,23 @@ export function timeToMs(sec, min, hrs)
 
 export async function timeToNextCandle(symbol)
 {
-  try
-  {
-    const response = await fetch(`${API_BASE_URL}${API_CANDLE_URL}?symbol=${symbol}&granularity=4H&productType=usdt-futures&limit=1`);
-    const result = await response.json();
-    
-    let nextCandleTimeStamp = Number(result.data[0][0]) + timeToMs(0, 0, 4);
-    let timestampCurrent = Date.now();
-  
-    let msToWait = nextCandleTimeStamp - timestampCurrent;
+  const now = new Date();
 
-    return msToWait;
-  }
-  catch(error)
-  {
-    logger.error(`Error when getting candlestick data`);
-    throw error;
+  // Length of a 4h candle in ms
+  const candleMs = 4 * 60 * 60 * 1000;
 
-  }
+  // Get current time in ms since epoch
+  const nowMs = now.getTime();
+
+  // Find how far we are into the current 4h block
+  const offsetInBlock = nowMs % candleMs;
+
+  // Time until next block boundary
+  const msLeft = candleMs - offsetInBlock;
+
+  return msLeft;
 }
+
 
 
 
