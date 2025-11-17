@@ -92,18 +92,21 @@ async function openPosition(symbol)
     logger.info(`Opening a position for ${symbol}`);
 
     const data = await getSymbolData(symbol);
-    const coinPrice = await getSymbolPrice(data.symbol); 
+    const coinPrice = Number(await getSymbolPrice(data.symbol)); 
+    const pricePlace = Number(data.pricePlace);
 
-    const takeProfitLong = coinPrice * 1.5; 
-    const takeProfitShort = coinPrice / 2;
+    const takeProfitLong = coinPrice * 1.3; 
+    const takeProfitShort = coinPrice - ((coinPrice / 100) * 30);
 
-    const takeProfitLongRounded = Number(takeProfitLong.toFixed(2));
-    const takeProfitShortRounded = Number(takeProfitShort.toFixed(2));
+    const stopLossLong = coinPrice - ((coinPrice / 100) * 10);
+    const stopLossShort = coinPrice + ((coinPrice / 100) * 10);
     
-    logger.info(`price for ${data.symbol}: ${coinPrice} `);
-    logger.info(`Take Profit: ${takeProfitLongRounded}`);
-    logger.info(`Take Profit: ${takeProfitShortRounded}`);
-    
+    const takeProfitLongRounded = Number(takeProfitLong.toFixed(pricePlace));
+    const takeProfitShortRounded = Number(takeProfitShort.toFixed(pricePlace));
+   
+    const stopLossLongRounded = Number(stopLossLong.toFixed(pricePlace));
+    const stopLossShortRounded = Number(stopLossShort.toFixed(pricePlace));
+
     if(!coinPrice)
     {
       logger.info(`dropping the symbol ${data.symbol}`); 
@@ -111,15 +114,12 @@ async function openPosition(symbol)
     }
 
     const accountData = await getAccountBalance();
-    const leverageData = await changeLeverage(symbol, 4);
      
     const usdtBalance = accountData.usdtBalance;
     const volumePlace = data.volumePlace;
     
-    const amountCoinToBuy = roundToVolumePlace(40 / coinPrice, volumePlace);
+    const amountCoinToBuy = roundToVolumePlace(50 / coinPrice, volumePlace);
      
-
-    
     const reqBodyLong = {
       symbol: data.symbol,
       productType: "USDT-FUTURES",
@@ -129,7 +129,8 @@ async function openPosition(symbol)
       side: "buy",
       tradeSide: "open",
       orderType: "market",
-      presetStopSurplusPrice: String(takeProfitLongRounded)
+      presetStopSurplusPrice: String(takeProfitLongRounded),
+      presetStopLossPrice: String(stopLossLongRounded)
     }
 
     const reqBodyShort = {
@@ -141,10 +142,14 @@ async function openPosition(symbol)
       side: "sell",
       tradeSide: "open",
       orderType: "market",
-      presetStopSurplusPrice: String(takeProfitShortRounded)
+      presetStopSurplusPrice: String(takeProfitShortRounded),
+      presetStopLossPrice: String(stopLossShortRounded)
     }
+    
     const responseLong = await makeAuthorizedRequest(API_ORDER_REQ_PATH, '', JSON.stringify(reqBodyLong), 'POST'); 
     const responseShort = await makeAuthorizedRequest(API_ORDER_REQ_PATH, '', JSON.stringify(reqBodyShort), 'POST'); 
+
+    const leverageData = await changeLeverage(symbol, 5);
   }  
   catch(error)
   {
@@ -157,9 +162,8 @@ async function openPosition(symbol)
 
 
 
-function diffSymbols(oldSymbols, newSymbols )
+function diffSymbols(oldSymbols, newSymbols)
 {
-  // Change oldSymbols and newSymbols later
   let diff = newSymbols.filter((element, index) => {
     if(oldSymbols.includes(element)) 
       return false;
@@ -238,7 +242,7 @@ async function processSymbol(value, index, array)
       logger.info("Symbol is listed. Starting the status poller.")
 
       // Schedule status poller
-      const timer = setInterval(() => {statusPoller(value)}, 5000);
+      const timer = setInterval(() => {statusPoller(value)}, timeMs);
       statusTimersMap.set(value, timer);
     }
     else

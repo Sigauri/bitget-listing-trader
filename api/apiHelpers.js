@@ -18,9 +18,27 @@ async function sortParamsByKey(params)
   return params;
 }
 
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+let lastExecTime = 0; 
 
 export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams, method)
 {
+  if(lastExecTime === 0) 
+    lastExecTime = Date.now();
+  
+  lastExecTime += 700;
+  let timeToSleep = lastExecTime - Date.now(); 
+  if(timeToSleep < 0)
+  {
+    lastExecTime = Date.now();
+    timeToSleep = 0;
+  }
+  logger.info(`time to sleep: ${timeToSleep}`);
+  await new Promise(r => setTimeout(r, timeToSleep));
+
   const secret_key = process.env.API_SECRET
   const api_key = process.env.API_KEY;
   
@@ -59,6 +77,7 @@ export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams
   try
   {
     logger.info(`making a request to ${API_BASE_URL}${requestPath}${sortedParams}`)
+    await new Promise(res => setTimeout(res, 1000));
     response = await fetch(`${API_BASE_URL}${requestPath}${sortedParams}`, options);
     result = await response.json(); 
 
@@ -101,6 +120,7 @@ export async function getSymbolPrice(symbol, currentSymbol)
   {
     const response = await fetch(PRICE_API_URL.concat(symbol));
     const result = await response.json();
+
     const price = result.data[0].price; 
     return price;
   }

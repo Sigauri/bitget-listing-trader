@@ -10,7 +10,6 @@ export async function getSymbolData(symbol)
     const response = await fetch(`${API_BASE_URL}${API_SYMDATA_URL}&symbol=${symbol}`);
     const result = await response.json();
 
-    
     let data = result.data[0];
     return data;
   }
@@ -63,7 +62,9 @@ export async function changeLeverage(symbol, leverage)
   
   try
   {
+    logger.info(`changeLeverage called`);
     const response = await makeAuthorizedRequest(API_LEVERAGE_URL, "", JSON.stringify(reqBody), "POST");
+    console.dir(response);
     return response;
   }
   catch(error)
