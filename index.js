@@ -8,7 +8,7 @@ const port = 8000;
 
 
 
-const client = createClient({url: 'redis://localhost:6381'});
+const client = createClient({url: 'redis://localhost:6380'});
 client.on('error', err => logger.info('Redis Client Error', err));
 await client.connect();
 
