@@ -1,25 +1,18 @@
-import {API_URL, ASSETS_API_URL, API_BASE_URL, PRICE_API_URL} from "../constants.js";
+import {API_BASE_URL, PRICE_API_URL} from "../constants.js";
 import {createHmac} from "crypto";
 import { logger } from '../utils/logger.js';
-import dotenv from "dotenv";
-dotenv.config({path: '../.env'});
 
 
-async function sortParamsByKey(params)
+// Takes a query string like "?b=2&a=1" and returns it with params sorted by key ("?a=1&b=2")
+function sortParamsByKey(params)
 {
-  const paramsArr = params.slice(1).split("&");  
-  paramsArr.sort();
-  
-  let sortedParamsString = `?${paramsArr[0]}`;
-    
-  for (const param of paramsArr.slice(1))
-    sortedParamsString += `&${param}`;
-    
-  return params;
-}
+  if(!params || params === '?')
+    return '';
 
-function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+  const paramsArr = params.replace(/^\?/, '').split("&");
+  paramsArr.sort();
+
+  return `?${paramsArr.join('&')}`;
 }
 
 let lastExecTime = 0; 
@@ -45,15 +38,12 @@ export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams
   const ts = String(Date.now());
   
   const methodUpper = method.toUpperCase();
-  const sortedParams = await sortParamsByKey(queryParams); 
+  const sortedParams = sortParamsByKey(queryParams);
   const finalString = `${ts}${methodUpper}${requestPath}${sortedParams}${bodyParams}`; 
 
   const hm = createHmac("sha256", secret_key).update(finalString).digest("base64");
 
-  console.log('\n\n');
-  
   const isPostReq = methodUpper === 'POST';
-  const body = isPostReq ? {bodyParams} : null;
 
   let options = 
     {
@@ -77,12 +67,12 @@ export async function makeAuthorizedRequest(requestPath, queryParams, bodyParams
   try
   {
     logger.info(`making a request to ${API_BASE_URL}${requestPath}${sortedParams}`)
-    await new Promise(res => setTimeout(res, 1000));
     response = await fetch(`${API_BASE_URL}${requestPath}${sortedParams}`, options);
     result = await response.json(); 
 
-    if(!response.ok) 
-      throw Error(`HTTP: ${response.status} \n Message: ${result.msg}`);
+    // Bitget signals success with code "00000"; treat anything else as an error even on HTTP 200
+    if(!response.ok || result.code !== '00000')
+      throw Error(`HTTP: ${response.status} \n Code: ${result.code} \n Message: ${result.msg}`);
 
     logger.success(`status: ${response.status}`);
 
@@ -114,26 +104,20 @@ export async function getAccountBalance()
 
 
 
-export async function getSymbolPrice(symbol, currentSymbol) 
+export async function getSymbolPrice(symbol)
 {
   try
   {
     const response = await fetch(PRICE_API_URL.concat(symbol));
     const result = await response.json();
 
-    const price = result.data[0].price; 
-    return price;
+    return result.data[0].price;
   }
   catch(error)
   {
-    logger.info(`Error while extracting price info `);
-    currentSymbol = "";
+    logger.error(`Error while extracting price info for ${symbol}: ${error}`);
     throw error;
   }
-  
-  
-  return null;
-
 }
 
 export function roundToVolumePlace(value, volumePlace) {

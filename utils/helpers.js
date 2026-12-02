@@ -1,5 +1,5 @@
 import {makeAuthorizedRequest} from '../api/apiHelpers.js';
-import {API_BASE_URL, API_SYMDATA_URL, API_LEVERAGE_URL, API_CANDLE_URL } from '../constants.js';
+import {API_BASE_URL, API_SYMDATA_URL, API_LEVERAGE_URL } from '../constants.js';
 import { logger } from './logger.js';
 
 
@@ -28,7 +28,8 @@ export function timeToMs(sec, min, hrs)
   return ms;
 }
 
-export async function timeToNextCandle(symbol)
+// Time in ms until the next 4h candle boundary (UTC-aligned)
+export function timeToNextCandle()
 {
   const now = new Date();
 
@@ -62,14 +63,13 @@ export async function changeLeverage(symbol, leverage)
   
   try
   {
-    logger.info(`changeLeverage called`);
+    logger.info(`Setting leverage for ${symbol} to ${leverage}x`);
     const response = await makeAuthorizedRequest(API_LEVERAGE_URL, "", JSON.stringify(reqBody), "POST");
-    console.dir(response);
     return response;
   }
   catch(error)
   {
-    console.log("Error while changing leverage");
+    logger.error(`Error while changing leverage for ${symbol}: ${error}`);
     throw error;
   } 
 
