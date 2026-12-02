@@ -4,6 +4,8 @@ Automatically opens positions on **newly listed Bitget USDT-M perpetual futures*
 
 The trader watches a Redis list of Bitget futures symbols. When a new symbol appears, it waits for the contract to become tradable and then, at the start of the next 4-hour candle, opens a **long and a short position at the same time**, each with its own take-profit and stop-loss.
 
+It is designed to run alongside **[TokenTracker](https://github.com/Sigauri/TokenTracker)**, a new-listing tracker that polls Binance, BingX and Bitget and writes new symbols to Redis. TokenTracker finds the new listings and this bot trades them. Any other process that writes to a Redis list in the same format works too (see [Using it with TokenTracker](#using-it-with-tokentracker)).
+
 > ⚠️ **This bot places real, leveraged orders with real money.** Use it at your own risk. Test with small sizes first. Nothing here is financial advice.
 
 ## How it works
@@ -24,7 +26,7 @@ Position parameters are constants at the top of `index.js`.
 ## Requirements
 
 - Node.js 18+
-- A Redis instance that something keeps filled with Bitget USDT-M futures symbols. The trader only reads the list. It expects a Redis **list** of symbol names such as `BTCUSDT`, with new listings appended using `RPUSH`.
+- A Redis instance that something keeps filled with Bitget USDT-M futures symbols, such as [TokenTracker](#using-it-with-tokentracker). The trader only reads the list. It expects a Redis **list** of symbol names such as `BTCUSDT`, with new listings appended using `RPUSH`.
 - A Bitget account with:
   - an API key that has **futures trading** permission,
   - futures position mode set to **hedge mode** (opening a long and a short on the same symbol requires it),
@@ -49,6 +51,24 @@ npm start
 | `API_PASSWORD`      | Bitget API passphrase                         | (required)                |
 | `REDIS_URL`         | Redis connection URL                          | `redis://localhost:6379`  |
 | `REDIS_SYMBOLS_KEY` | Redis list holding Bitget futures symbols     | `bitget:futures:symbols`  |
+
+## Using it with TokenTracker
+
+[TokenTracker](https://github.com/Sigauri/TokenTracker) is the intended source of new symbols. Its poller already writes to `bitget:futures:symbols` in the format this bot reads, so no adapter is needed:
+
+```
+ TokenTracker poller ──RPUSH──▶ Redis  bitget:futures:symbols ──▶ bitget-listing-trader ──▶ Bitget orders
+ (Binance/BingX/Bitget)                                       └──▶ TokenTracker Telegram bot (announcements)
+```
+
+1. Start TokenTracker with `docker compose up -d` in its repo. Its compose file publishes Redis on host port **6380**.
+2. Point the trader at that Redis in `.env`:
+   ```
+   REDIS_URL=redis://localhost:6380
+   ```
+3. Run `npm start`.
+
+TokenTracker clears and refills its Redis lists on startup, and the trader ignores symbols that are already in the list when it starts. So existing pairs are never traded, only genuinely new listings. TokenTracker also passes on Bitget contracts that are announced but not yet trading (status `listed`). The trader picks these up early and waits until they become tradable.
 
 ## Logs
 
